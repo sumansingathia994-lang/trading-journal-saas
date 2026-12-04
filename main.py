@@ -540,7 +540,7 @@ def login_page():
             </form>
             <div class="flex justify-between text-xs text-slate-400 pt-2">
                 <a href="/register-page" class="text-emerald-400 hover:underline">लाइसेंस की है? रजिस्टर करें</a>
-                <a href="{GUMROAD_LINK}" target="_blank" class="text-amber-400 hover:underline font-semibold">फुल वर्शन खरीदें ($47) ↗</a>
+                <a href="{GUMROAD_LINK}" target="_blank" class="text-amber-400 hover:underline font-semibold">फुल वर्शन खरीदें (%47) ↗</a>
             </div>
         </div>
     </body>
@@ -615,7 +615,7 @@ def dashboard(request: Request):
                 <span>⏳ आपका 30-मिनट का फ़्री ट्रायल चालू है — शेष समय: <strong id="trialCountdownDisplay" class="font-mono text-sm text-amber-300">30:00</strong></span>
             </div>
             <a href="{GUMROAD_LINK}" target="_blank" class="bg-amber-400 hover:bg-amber-300 text-slate-950 font-black px-4 py-1.5 rounded-lg shadow transition">
-                Unlock Lifetime Access ($47) 🚀
+                Unlock Lifetime Access (%47) 🚀
             </a>
         </div>
 
@@ -630,7 +630,7 @@ def dashboard(request: Request):
                     </p>
                 </div>
                 <a href="{GUMROAD_LINK}" target="_blank" class="block w-full bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-black py-3.5 rounded-xl text-base shadow-lg transition">
-                    Buy Full Version Now ($47) 🚀
+                    Buy Full Version Now (%47) 🚀
                 </a>
                 <a href="/logout" class="block text-xs text-slate-400 hover:text-white underline">लॉगिन पेज पर वापस जाएँ</a>
             </div>
