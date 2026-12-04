@@ -11,12 +11,24 @@ import uuid
 
 app = FastAPI(title="AlphaTrade Pro")
 DB_FILE = "trades.db"
-GUMROAD_LINK = "[https://sumanster8.gumroad.com/l/blyym](https://sumanster8.gumroad.com/l/blyym)" # यहाँ अपना पूरा Gumroad प्रोडक्ट लिंक डालें
+GUMROAD_LINK = "https://sumanster8.gumroad.com/l/blyym"
+
+def get_db():
+    conn = sqlite3.connect(DB_FILE, timeout=30.0, check_same_thread=False)
+    conn.execute("PRAGMA journal_mode=WAL;")
+    return conn
 
 # --- 1. Database Setup ---
 def init_db():
-    conn = sqlite3.connect(DB_FILE)
+    conn = get_db()
     cursor = conn.cursor()
+
+    # अगर पुरानी trades टेबल में user_id कॉलम नहीं है, तो उसे रीसेट करें
+    cursor.execute("PRAGMA table_info(trades)")
+    cols = [row[1] for row in cursor.fetchall()]
+    if cols and "user_id" not in cols:
+        cursor.execute("DROP TABLE IF EXISTS trades")
+
     cursor.execute("""
         CREATE TABLE IF NOT EXISTS users (
             id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -87,7 +99,7 @@ class SettingsInput(BaseModel):
 
 # --- 3. Dynamic Risk Engine ---
 def evaluate_user_risk(user_id: int):
-    conn = sqlite3.connect(DB_FILE)
+    conn = get_db()
     cursor = conn.cursor()
     cursor.execute("""
         SELECT max_daily_loss, max_consecutive_losses, cooldown_until, broker_name, broker_shield_enabled 
@@ -122,7 +134,7 @@ def evaluate_user_risk(user_id: int):
             pass
 
     today_str = str(date.today())
-    conn = sqlite3.connect(DB_FILE)
+    conn = get_db()
     conn.row_factory = sqlite3.Row
     cursor = conn.cursor()
     cursor.execute("SELECT net_pnl, status FROM trades WHERE user_id = ? AND trade_date = ? ORDER BY id ASC", (user_id, today_str))
@@ -186,7 +198,7 @@ def evaluate_user_risk(user_id: int):
 
 # --- 4. AI Edge-Audit ---
 def audit_user_edge(user_id: int):
-    conn = sqlite3.connect(DB_FILE)
+    conn = get_db()
     conn.row_factory = sqlite3.Row
     cursor = conn.cursor()
     cursor.execute("SELECT * FROM trades WHERE user_id = ?", (user_id,))
@@ -255,7 +267,7 @@ def audit_user_edge(user_id: int):
 @app.get("/guest-trial")
 def start_guest_trial():
     guest_username = f"guest_{uuid.uuid4().hex[:8]}"
-    conn = sqlite3.connect(DB_FILE)
+    conn = get_db()
     cursor = conn.cursor()
     cursor.execute("INSERT INTO users (username, password_hash, license_key) VALUES (?, ?, ?)",
                    (guest_username, "GUEST_PASS", "GUEST-30MIN"))
@@ -265,7 +277,6 @@ def start_guest_trial():
         VALUES (?, 2000.0, 500.0, 2, 'Simulated (Dhan/Zerodha API)', 1)
     """, (user_id,))
 
-    # ग्राहक को तुरंत डैशबोर्ड चलता हुआ दिखाने के लिए 3 सैंपल ट्रेड्स डालें
     today = str(date.today())
     sample_trades = [
         (user_id, "NIFTY", "BUY", 24800, 24860, 50, 24770, "None", "ब्रेकआउट पर सही एंट्री", "", today, 3000.0, 2.0, "WIN"),
@@ -279,7 +290,6 @@ def start_guest_trial():
     conn.commit()
     conn.close()
 
-    # 30 मिनट का एक्सपायरी टाइम सेट करें
     trial_end_ts = int((datetime.now() + timedelta(minutes=30)).timestamp() * 1000)
 
     response = HTMLResponse("<script>window.location.href='/';</script>")
@@ -294,7 +304,7 @@ def register(username: str = Form(...), password: str = Form(...), license_key: 
     if license_key not in VALID_KEYS:
         return HTMLResponse("<script>alert('गलत लाइसेंस की!'); window.history.back();</script>")
     
-    conn = sqlite3.connect(DB_FILE)
+    conn = get_db()
     cursor = conn.cursor()
     try:
         cursor.execute("INSERT INTO users (username, password_hash, license_key) VALUES (?, ?, ?)",
@@ -313,7 +323,7 @@ def register(username: str = Form(...), password: str = Form(...), license_key: 
 
 @app.post("/api/login")
 def login(username: str = Form(...), password: str = Form(...)):
-    conn = sqlite3.connect(DB_FILE)
+    conn = get_db()
     cursor = conn.cursor()
     cursor.execute("SELECT id FROM users WHERE username = ? AND password_hash = ?", 
                    (username.lower().strip(), hash_pass(password)))
@@ -334,7 +344,7 @@ def trigger_cooldown(request: Request):
     if not user_id:
         raise HTTPException(status_code=401, detail="Unauthorized")
     lock_time = datetime.now() + timedelta(minutes=60)
-    conn = sqlite3.connect(DB_FILE)
+    conn = get_db()
     cursor = conn.cursor()
     cursor.execute("UPDATE user_settings SET cooldown_until = ? WHERE user_id = ?", (lock_time.isoformat(), user_id))
     conn.commit()
@@ -346,7 +356,7 @@ def get_settings(request: Request):
     user_id = request.cookies.get("user_id")
     if not user_id:
         return {"max_daily_loss": 2000.0, "risk_per_trade": 500.0, "max_consecutive_losses": 2, "broker_name": "Simulated Broker", "broker_shield_enabled": True}
-    conn = sqlite3.connect(DB_FILE)
+    conn = get_db()
     cursor = conn.cursor()
     cursor.execute("SELECT max_daily_loss, risk_per_trade, max_consecutive_losses, broker_name, broker_shield_enabled FROM user_settings WHERE user_id = ?", (user_id,))
     row = cursor.fetchone()
@@ -360,7 +370,7 @@ def save_settings(settings: SettingsInput, request: Request):
     user_id = request.cookies.get("user_id")
     if not user_id:
         raise HTTPException(status_code=401, detail="Unauthorized")
-    conn = sqlite3.connect(DB_FILE)
+    conn = get_db()
     cursor = conn.cursor()
     cursor.execute("""
         INSERT INTO user_settings (user_id, max_daily_loss, risk_per_trade, max_consecutive_losses, broker_name, broker_shield_enabled)
@@ -407,7 +417,7 @@ def add_trade(trade: TradeInput):
     rr_ratio = round(abs(pnl / calc_risk), 2) if calc_risk > 0 else 0.0
     status = "WIN" if pnl > 0 else ("LOSS" if pnl < 0 else "BREAKEVEN")
 
-    conn = sqlite3.connect(DB_FILE)
+    conn = get_db()
     cursor = conn.cursor()
     cursor.execute("""
         INSERT INTO trades (user_id, symbol, trade_type, entry_price, exit_price, quantity, stop_loss, mistake_tag, notes, chart_link, trade_date, net_pnl, risk_reward_ratio, status)
@@ -422,7 +432,7 @@ def get_trades(request: Request):
     user_id = request.cookies.get("user_id")
     if not user_id:
         return []
-    conn = sqlite3.connect(DB_FILE)
+    conn = get_db()
     conn.row_factory = sqlite3.Row
     cursor = conn.cursor()
     cursor.execute("SELECT * FROM trades WHERE user_id = ? ORDER BY id DESC", (user_id,))
@@ -435,7 +445,7 @@ def export_csv(request: Request):
     user_id = request.cookies.get("user_id")
     if not user_id:
         return RedirectResponse(url="/login")
-    conn = sqlite3.connect(DB_FILE)
+    conn = get_db()
     conn.row_factory = sqlite3.Row
     cursor = conn.cursor()
     cursor.execute("SELECT trade_date, symbol, trade_type, entry_price, exit_price, quantity, stop_loss, net_pnl, risk_reward_ratio, mistake_tag, notes, chart_link FROM trades WHERE user_id = ? ORDER BY id ASC", (user_id,))
@@ -460,7 +470,7 @@ def get_analytics(request: Request):
     user_id = request.cookies.get("user_id")
     if not user_id:
         return {"total_trades": 0, "win_rate_percentage": "0%", "net_pnl": 0, "loss_by_mistakes": {}}
-    conn = sqlite3.connect(DB_FILE)
+    conn = get_db()
     conn.row_factory = sqlite3.Row
     cursor = conn.cursor()
     cursor.execute("SELECT * FROM trades WHERE user_id = ?", (user_id,))
@@ -598,7 +608,7 @@ def dashboard(request: Request):
     </head>
     <body class="bg-slate-950 text-slate-100 font-sans min-h-screen relative">
 
-        <!-- 30-MINUTE TRIAL TOP BAR (ONLY FOR GUEST USERS) -->
+        <!-- 30-MINUTE TRIAL TOP BAR -->
         <div id="guestTopBar" class="hidden bg-gradient-to-r from-indigo-600 via-purple-600 to-indigo-600 text-white px-6 py-2.5 flex flex-wrap justify-between items-center text-xs font-semibold shadow-lg sticky top-0 z-40">
             <div class="flex items-center gap-2">
                 <span class="bg-white/20 px-2 py-0.5 rounded">FREE DEMO MODE</span>
@@ -612,9 +622,7 @@ def dashboard(request: Request):
         <!-- 30-MINUTE TRIAL EXPIRED PAYWALL OVERLAY -->
         <div id="trialExpiredOverlay" class="hidden fixed inset-0 z-50 bg-slate-950/95 backdrop-blur-xl flex flex-col items-center justify-center p-6 text-center">
             <div class="max-w-md w-full bg-slate-900 border border-amber-500/50 p-8 rounded-3xl shadow-2xl space-y-6">
-                <div class="w-16 h-16 bg-amber-500/20 text-amber-400 rounded-2xl flex items-center justify-center mx-auto text-3xl">
-                    ⏳
-                </div>
+                <div class="w-16 h-16 bg-amber-500/20 text-amber-400 rounded-2xl flex items-center justify-center mx-auto text-3xl">⏳</div>
                 <div>
                     <h2 class="text-2xl font-black text-white">30-Minute Free Trial Ended!</h2>
                     <p class="text-xs text-slate-300 mt-2 leading-relaxed">
@@ -732,7 +740,7 @@ def dashboard(request: Request):
                 </div>
             </div>
 
-            <!-- NEW HIGH-CONVERTING FEATURE: WHAT-IF WEALTH SIMULATOR -->
+            <!-- WHAT-IF WEALTH SIMULATOR -->
             <div class="bg-slate-900 border border-emerald-500/30 p-5 rounded-2xl shadow-lg space-y-3">
                 <div class="flex flex-wrap justify-between items-center gap-2">
                     <div>
@@ -920,7 +928,6 @@ def dashboard(request: Request):
             const IS_GUEST_TRIAL = {"true" if is_guest else "false"};
             const TRIAL_END_MS = {trial_end};
 
-            // 30-Minute Guest Trial Timer Logic
             if (IS_GUEST_TRIAL && TRIAL_END_MS > 0) {{
                 document.getElementById('guestTopBar').classList.remove('hidden');
                 const updateTrialTimer = () => {{
@@ -939,17 +946,15 @@ def dashboard(request: Request):
                 setInterval(updateTrialTimer, 1000);
             }}
 
-            // Wealth Simulator Logic
             function calculateWealthProjection() {{
                 const risk = parseFloat(document.getElementById('simRiskInput').value) || 1000;
-                // Assuming 55% winrate with 1:2 Risk-Reward over 20 trading days/month
                 const monthlyProfit = Math.round((0.55 * (risk * 2) - 0.45 * risk) * 20);
                 document.getElementById('proj30Days').innerText = '+₹' + monthlyProfit.toLocaleString('en-IN');
                 document.getElementById('proj90Days').innerText = '+₹' + (monthlyProfit * 3).toLocaleString('en-IN');
                 document.getElementById('proj365Days').innerText = '+₹' + (monthlyProfit * 12).toLocaleString('en-IN');
             }}
 
-            let pnlChartInstance = null, mistakeChartInstance = null, currentRiskPerTrade = 500, pendingTradePayload = null, vaultCountdownInterval = null;
+            let pnlChartInstance = null, mistakeChartInstance = null, currentRiskPerTrade = 500, pendingTradePayload = null;
             let ALL_MARKETS = [
                 {{ id: 'NIFTY', name: 'NIFTY 50', price: '25,245.80', change: '+0.45%', up: true }},
                 {{ id: 'BANKNIFTY', name: 'BANK NIFTY', price: '52,180.20', change: '-0.28%', up: false }},
