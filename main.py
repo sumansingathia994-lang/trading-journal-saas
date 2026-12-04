@@ -11,7 +11,7 @@ import uuid
 
 app = FastAPI(title="AlphaTrade Pro")
 DB_FILE = "trades.db"
-GUMROAD_LINK = "https://sumanster8.gumroad.com"  # यहाँ अपना पूरा Gumroad प्रोडक्ट लिंक डालें
+GUMROAD_LINK = "[https://sumanster8.gumroad.com/l/blyym](https://sumanster8.gumroad.com/l/blyym)" # यहाँ अपना पूरा Gumroad प्रोडक्ट लिंक डालें
 
 # --- 1. Database Setup ---
 def init_db():
